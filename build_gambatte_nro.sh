@@ -42,8 +42,7 @@ echo "NVK: $NVK_ARCHIVE_SRC"
 echo "--- Step 1: Building gambatte static library ---"
 
 cd "$ROOT_DIR"
-make -f Makefile.libretro clean platform=libnx 2>/dev/null || true
-make -f Makefile.libretro -j$(nproc) platform=libnx
+make -f Makefile.libretro -j"${BUILD_JOBS:-8}" platform=libnx || exit 1
 
 STATIC_LIB="$ROOT_DIR/gambatte_libretro_libnx.a"
 if [ ! -f "$STATIC_LIB" ]; then
@@ -61,7 +60,7 @@ echo "Static library built: $STATIC_LIB"
 # null thread pointer and crash on the first shader compile.
 GLSLANG_BUILD="$ROOT_DIR/build_glslang_nx"
 echo "--- Step 1b: Building glslang ---"
-cmake -S "$TICO_DIR/deps/glslang" -B "$GLSLANG_BUILD" -G Ninja \
+cmake -S "$TICO_DIR/deps/glslang" -B "$GLSLANG_BUILD" -G Ninja -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
     -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" -DCMAKE_BUILD_TYPE=Release \
     -DENABLE_OPT=OFF -DENABLE_HLSL=OFF -DENABLE_GLSLANG_BINARIES=OFF -DGLSLANG_TESTS=OFF \
     -DBUILD_EXTERNAL=OFF -DENABLE_SPVREMAPPER=OFF -DBUILD_SHARED_LIBS=OFF \
@@ -93,6 +92,9 @@ COMMON_FLAGS="$COMMON_FLAGS -I$TICO_DIR/deps/glslang -I$TICO_DIR/deps/SPIRV-Refl
 COMMON_FLAGS="$COMMON_FLAGS -I$ROOT_DIR/libgambatte/libretro-common/include"
 COMMON_FLAGS="$COMMON_FLAGS -I$ROOT_DIR/rcheevos/include -DRC_CLIENT_SUPPORTS_HASH"
 
+if [ -n "${WOPLAY_NATIVE_BUILD:-}" ]; then
+    COMMON_FLAGS="$COMMON_FLAGS -DWOPLAY_TICO -I$ROOT_DIR/../GBAStationEX/tools/cores/native -I$ROOT_DIR/../woplay-mgba/tico/deps/usbhsfs/include"
+fi
 CXXFLAGS="$COMMON_FLAGS -std=gnu++17 -fvisibility-inlines-hidden -fno-rtti -fno-exceptions"
 
 # Tico C++ sources
@@ -214,6 +216,13 @@ cp "$NVK_ARCHIVE_SRC" "$NVK_ARCHIVE"
 LINK_LIBS="$LINK_LIBS -lcurl -lsodium -lmbedtls -lmbedx509 -lmbedcrypto -larchive -lbz2 -llzma -llz4 -lz -lzstd"
 LINK_LIBS="$LINK_LIBS -lusbhsfs -lusbntfs -lnx -lm -lstdc++ -lpthread"
 
+if [ -n "${WOPLAY_NATIVE_BUILD:-}" ]; then
+    python3 "$ROOT_DIR/../GBAStationEX/tools/cores/native/nvk_entrypoints.py" \
+        "$DEVKITA64/bin/aarch64-none-elf-nm" "$NVK_ARCHIVE" "$BUILD_DIR/nvk.rsp" || exit 1
+    LINK_FLAGS="$LINK_FLAGS @$BUILD_DIR/nvk.rsp -Wl,--wrap=main,--wrap=envSetNextLoad -L$ROOT_DIR/../woplay-mgba/tico/deps/usbhsfs/lib"
+    LINK_LIBS="$LINK_LIBS -L$WOPLAY_NATIVE_BUILD -L$WOPLAY_NATIVE_BUILD/sdk -lwoplay_tico -lwoplay_native -lgbs_emulation -lgbs_core_common -lmbedcrypto"
+fi
+
 $CXX $LINK_FLAGS \
     "${TICO_OBJS[@]}" \
     "$STATIC_LIB" \
@@ -269,6 +278,11 @@ if [ ! -f "$NRO_OUTPUT" ]; then
 fi
 
 #---------------------------------------------------------------------------------
+if [ -n "${WOPLAY_NATIVE_BUILD:-}" ]; then
+    exec python3 "$ROOT_DIR/../GBAStationEX/tools/cores/native/package.py" "$ROOT_DIR" switch \
+        "$NRO_OUTPUT" "$ROOT_DIR/../release/switch/frontend/modules/gambatte-switch.zip"
+fi
+
 # Module bundle
 #
 # A module is a directory, not a bare NRO: tico discovers it by reading

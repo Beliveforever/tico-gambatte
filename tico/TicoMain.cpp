@@ -35,6 +35,9 @@
 #include <ctime>
 #include <vector>
 #include "TicoLogger.h"
+#ifdef WOPLAY_TICO
+#include "native_game.h"
+#endif
 
 #ifdef __SWITCH__
 #include <switch.h>
@@ -1287,6 +1290,8 @@ static int FramesThisRefresh()
 // difference. Anything else (PAL, 50.007 fps) is paced by an accumulator so it
 // runs at real speed instead of 60/50 = 120%.
 static constexpr double DISPLAY_HZ = 60.0;
+static bool g_rewindEnabled = false;
+static bool g_rewindHeld = false;
 static double g_pacedFps = 0.0;
 static double g_frameStep = 1.0;
 static double g_frameAccum = 0.0;
@@ -1586,6 +1591,9 @@ static void StartGame(const std::string &slug, const std::string &romArg, const 
         }
         return;
     }
+#ifdef WOPLAY_TICO
+    wo_game_loaded();
+#endif
     g_pacedFps = 0.0; // UpdateFramePacing sets the audio rate for this game
     g_offerResume = true;
 }
@@ -1674,7 +1682,14 @@ void HandleInput()
         g_core->ClearInputs();
 
         // Player 1's fast-forward hotkey: its Switch button is not mapped.
-        const uint32_t ffButton = UpdateFastForward(numControllers > 0 ? controllers[0] : nullptr);
+        auto* primary = numControllers > 0 ? controllers[0] : nullptr;
+        uint32_t ffButton = UpdateFastForward(primary);
+#ifdef WOPLAY_TICO
+        g_rewindEnabled = OverlayConfig::GetConfigValue("woplay_rewind", "enabled") == "enabled";
+        const auto rewindButton = g_rewindEnabled ? SwitchBitFor("StickR") : 0;
+        g_rewindHeld = primary && (SwitchButtonsHeld(primary) & rewindButton);
+        ffButton |= rewindButton;
+#endif
         const bool analogDpad = OverlayConfig::GetConfigValue("analog_dpad", "enabled") != "disabled";
 
         for (int p = 0; p < numControllers; p++)
@@ -1753,7 +1768,7 @@ void Render()
         while (g_frameAccum >= 1.0)
         {
             g_frameAccum -= 1.0;
-            g_core->RunFrame();
+            g_core->RunFrame(g_rewindEnabled, g_rewindHeld);
         }
         if (g_offerResume)
             OfferResume();
@@ -1967,6 +1982,10 @@ int main(int argc, char *argv[])
         ShowLibrary();
     }
 
+#ifdef WOPLAY_TICO
+    const bool gameLoaded = g_core && g_core->IsGameLoaded();
+    if (!gameLoaded) g_running = false;
+#endif
     // Frame pacing is handled entirely by vsync (FIFO presentation). Audio is
     // non-blocking, so presentation is the only governor. While fast-forwarding
     // the swapchain switches to an uncapped present mode.
@@ -2028,5 +2047,9 @@ int main(int argc, char *argv[])
     LOG_INFO("HOME", "Clean exit");
     Logger::Instance().CloseLogFile();
 
+#ifdef WOPLAY_TICO
+    return gameLoaded ? 0 : 1;
+#else
     exit(0);
+#endif
 }

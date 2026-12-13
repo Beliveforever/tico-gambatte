@@ -946,6 +946,9 @@ void TicoCore::UnloadGame()
     if (!m_gameLoaded)
         return;
 
+#ifdef WOPLAY_TICO
+    rewindHistory_.clear();
+#endif
     SaveSaveData();
     SaveRtcData();
 
@@ -963,11 +966,25 @@ void TicoCore::UnloadGame()
 // Frame execution
 //==============================================================================
 
-void TicoCore::RunFrame()
+void TicoCore::RunFrame(bool rewindEnabled, bool rewindHeld)
 {
     if (!m_gameLoaded || m_paused)
         return;
 
+#ifdef WOPLAY_TICO
+    if (!rewindEnabled || IsHardcoreActive()) {
+        rewindHistory_.clear();
+    } else if (rewindHeld) {
+        if (rewindTick_++ % 3 == 0 && rewindHistory_.restore(retro_unserialize)) {
+            if (m_audioFlushCallback) m_audioFlushCallback();
+            retro_run();
+        }
+        return;
+    } else {
+        rewindTick_ = 0;
+        rewindHistory_.record(retro_serialize_size, retro_serialize);
+    }
+#endif
     retro_run();
     tico::PlaytimeFrame(); // this frame's time to the player's playtime
 
@@ -992,6 +1009,9 @@ void TicoCore::Reset()
 {
     if (m_gameLoaded)
     {
+#ifdef WOPLAY_TICO
+        rewindHistory_.clear();
+#endif
         retro_reset();
         // achievement progress restarts with the game
         if (m_rcClient)
@@ -1298,6 +1318,9 @@ bool TicoCore::LoadState(const std::string &path)
 
     if (success)
     {
+#ifdef WOPLAY_TICO
+        rewindHistory_.clear();
+#endif
         tico_debug_log("Loaded state from %s", path.c_str());
         // Restore achievement progress with the state; a state saved without
         // it resets progress, so nothing from the abandoned timeline counts.

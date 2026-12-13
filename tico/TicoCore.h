@@ -1,6 +1,9 @@
 /// @file TicoCore.h
 /// @brief Simplified libretro frontend for gambatte with tico overlay
 #pragma once
+#ifdef WOPLAY_TICO
+#include "rewind_history.hpp"
+#endif
 
 #include <string>
 #include <map>
@@ -77,7 +80,7 @@ public:
     void UnloadGame();
 
     /// @brief Run a single frame
-    void RunFrame();
+    void RunFrame(bool rewindEnabled = false, bool rewindHeld = false);
 
     /// @brief Reset the game
     void Reset();
@@ -162,6 +165,10 @@ public:
     }
 
 private:
+#ifdef WOPLAY_TICO
+    WoPlayRewindHistory rewindHistory_;
+    unsigned rewindTick_ = 0;
+#endif
     void InitializeCore();
     void SetupCallbacks();
 
